@@ -1,95 +1,98 @@
 # The Inquirer Data Platform
 
-_Last reviewed December 2026. Each repo's README covers the details; this page shows how the repos fit together._
+How the data platform's repositories and services fit together. Each repo's README has the details.
 
-## The five repos
-| Repo | What it holds | Deploys how |
+## Repositories
+| Repo | Contents | Deploys on merge to `main` |
 |---|---|---|
-| [inq-data-resources](https://github.com/phillymedia/inq-data-resources) | Python extract/load connectors built on vestapol, plus the k8s entrypoint scripts and the Elementary CLI configuration | Merge to `main` builds and pushes `us-central1-docker.pkg.dev/inq-warehouse/prod-airflow-worker/inq-airflow-images`. The image is untagged, so the next DAG run uses it. |
-| [inq-warehouse-dags](https://github.com/phillymedia/inq-warehouse-dags) | YAML DAG configs that `dags/dag_builder.py` turns into Airflow DAGs | Merge to `main` rsyncs the files to the Composer bucket. Deleting a config deletes its DAG. |
-| [inq-warehouse-terraform](https://github.com/phillymedia/inq-warehouse-terraform) | GCP infrastructure (buckets, datasets, IAM, secrets, Composer, reservations), dbt Cloud jobs, GitHub repo settings | A PR posts the plan. Merge to `main` auto-applies. |
-| [inquirer-dbt](https://github.com/phillymedia/inquirer-dbt) | dbt project: staging, marts, semantic layer, Hex guides | Merge to `main` is the deploy. dbt Cloud prod env 171533 runs `main`. |
-| dbt-ga4 (fork, currently `EvavW/dbt-ga4`) | Fusion-compatible fork of Velir's GA4 package | inquirer-dbt pins the `support-fusion` branch. |
+| [inq-data-resources](https://github.com/phillymedia/inq-data-resources) | Python extract/load connectors (built on vestapol), k8s entrypoint scripts, Elementary CLI config | Builds and pushes `us-central1-docker.pkg.dev/inq-warehouse/prod-airflow-worker/inq-airflow-images`. Images are untagged, so the next pod run uses the new one. |
+| [inq-warehouse-dags](https://github.com/phillymedia/inq-warehouse-dags) | YAML DAG configs that `dags/dag_builder.py` turns into Airflow DAGs | Rsyncs to the Composer bucket. Deleting a config deletes its DAG. |
+| [inq-warehouse-terraform](https://github.com/phillymedia/inq-warehouse-terraform) | GCP infrastructure, dbt Cloud jobs, GitHub repo settings | `terraform apply`. PRs get the plan as a comment. |
+| [inquirer-dbt](https://github.com/phillymedia/inquirer-dbt) | dbt project: staging, marts, semantic layer, Hex guides | dbt Cloud Production (env 171533) runs `main`. |
+| dbt-ga4 | Fork of Velir's GA4 dbt package with dbt Fusion support | inquirer-dbt pins its `support-fusion` branch in `packages.yml`. |
 
-Related repos not covered here: `phillymedia/vestapol` (the connector base library, on PyPI), `phillymedia/dbt-cloud-action`, `septa-extractor`, `tap-auth0-v2`.
+Supporting repos: `phillymedia/vestapol` (connector base library, published to PyPI) and `phillymedia/dbt-cloud-action` (the GitHub Action used by inquirer-dbt CI).
 
-## How data flows in
+## Ingestion
 
-**1. Vestapol connectors.** This is most vendors.
+### Vestapol connectors (most vendor APIs, SFTP and S3 sources)
 ```
 vendor API / SFTP / S3
-  → Composer (env "inq-warehouse-airflow-test", which is PRODUCTION)
-      KubernetesPodOperator in namespace k8s-composer, image inq-airflow-images
+  → Airflow on Composer "inq-warehouse-airflow-test" (the production environment)
+      KubernetesPodOperator, namespace k8s-composer, image inq-airflow-images
       secrets: Secret Manager "airflow-variables-<name>" → Airflow Variable → pod env var
-  → GCS gs://inq-warehouse-data-catalog-<vendor>/...  (hive-partitioned; optional -archive bucket)
-  → BigQuery external table in data_catalog_<vendor>   (create_table task)
+  → gs://inq-warehouse-data-catalog-<vendor>/  (hive-partitioned by requested_at)
+  → BigQuery external table in data_catalog_<vendor>
   → dbt source (loader: Vestapol) → staging → marts in `analytics`
 ```
 
-**2. Native Google exports.**
-- GA4 export into `ga360-173318` → log sink → Pub/Sub `ga4-*-table-loaded` → sensor DAG → dbt Cloud job 669274.
-- Firebase Crashlytics and Messaging export into `com-philly-phillydotcom`.
-- The GCP billing export goes to `ga360-173318.billing`.
+### Google exports
+- **GA4:** export to `ga360-173318`. A log sink publishes to Pub/Sub `ga4-*-table-loaded`; a sensor DAG then triggers dbt Cloud job 669274.
+- **Firebase:** Crashlytics and Cloud Messaging export to `com-philly-phillydotcom`.
+- **GCP billing:** export to `ga360-173318.billing`.
 
-**3. BigQuery Data Transfer Service**, configured in Terraform:
-- Salesforce CRM → `salesforce_crm` (23 objects)
-- Braze Currents → GCS → external tables → hourly scheduled MERGE (`braze.tf`)
+### Managed in Terraform
+- **Salesforce CRM:** BigQuery Data Transfer Service writes 23 objects to `salesforce_crm` (`salesforce.tf`).
+- **Braze Currents:** GCS export, then external tables, then an hourly scheduled MERGE (`braze.tf`).
 
-**4. Loaders outside every repo.** Nothing in code documents these.
-**Still live (Dec 2026):** Fivetran and windsor.ai. **No longer live:** Stitch and Informatica. Their dbt sources are frozen history.
-- **Fivetran:** Braze, YouTube, Google Play, Apple App Store, Facebook, LinkedIn, Twitter. The Facebook token is refreshed every 58 days by the `facebook_refresh_token` DAG.
-- **Stitch:** Eventbrite, SFMC `marketingcloud`, and historical firebase_topics and auth0.
-- **Informatica:** `dsi_*` and `salesforce_subscription_data` in `inq-circulation`.
-- **windsor.ai:** TikTok.
-- **Unknown:** `sfmc_batch`, `viafoura_users`, `phone_numbers`, `hermes_typesetting`, `arc_content_feed`, `editorial_analytics`, `search_console`.
+### External loaders
+| Loader | Sources |
+|---|---|
+| Fivetran | Braze, YouTube, Google Play, Apple App Store, Facebook, LinkedIn, Twitter. The Facebook token is refreshed every 58 days by the `facebook_refresh_token` DAG. |
+| windsor.ai | TikTok |
+| Stitch (retired, frozen history) | `sfmc_batch`, Eventbrite, SFMC `marketingcloud`, historical firebase_topics and auth0 |
+| Informatica (retired, frozen history) | `dsi_*`, `salesforce_subscription_data` in `inq-circulation` |
+
+Several sources in `ga360-173318` are frozen legacy tables that are no longer loaded: `consumer_data` (arc2hermes, hermes_typesetting), `arc_content_feed` and `editorial_analytics`.
 
 ## Transformation and scheduling
-- **dbt Cloud** runs it: account 38962, project 222243. Jobs are defined in `inq-warehouse-terraform/dbt_cloud.tf`.
-- **Most jobs have no dbt Cloud trigger.** Airflow starts them (`transform.dbt_job_id` in a DAG config). Examples:
-  - `production_models_dag`: job 225359 at 11:00 UTC
-  - the GA4 sensors: job 669274
-  - Apple News: job 825370
-  - the freshness checks
-- **A few jobs schedule themselves:** Braze models (`20 * * * *`) and Generate Artifacts (on merge).
-- **Every Airflow-triggered transform** is followed by `elementary_report`, `elementary_monitor` (Slack) and `steep_trigger`.
+- dbt Cloud account 38962, project 222243. Jobs are defined in `inq-warehouse-terraform/dbt_cloud.tf`; some are configured only in the dbt Cloud UI.
+- Most jobs are triggered by Airflow (`transform.dbt_job_id` in a DAG config):
 
-The Production Run is timed at 11:00 UTC to follow the morning extracts (the last are Informer at 08:25 and Apple News at 10:30). If a vendor load lands late, its data reaches the marts in the next day's run. If that's urgent, re-run the Production Run job (225359) by hand in dbt Cloud after the load finishes.
+  | Job | Airflow trigger |
+  |---|---|
+  | Production Run (225359) | `production_models_dag`, 11:00 UTC, after the morning extracts |
+  | GA4 models (669274) | GA4 sensor DAGs |
+  | Apple News (825370) | Apple News DAG |
+  | Freshness checks | Freshness DAGs |
+- Braze models (`20 * * * *`) and Generate Artifacts (on merge) run on dbt Cloud triggers.
+- Schedule new jobs in dbt Cloud, not as Airflow `transform:` steps.
+- Every Airflow-triggered dbt job is followed by `elementary_report`, `elementary_monitor` and `steep_trigger`.
+- **Late vendor loads:** the data appears in the next day's Production Run. If it's needed sooner, re-run job 225359 in dbt Cloud after the load finishes.
 
-## Data out: consumers
-All of these were active as of December 2026.
-
-| Consumer | What it reads |
+## Consumers
+| Consumer | Reads |
 |---|---|
-| **Hex** | The main analysis tool. It reads all endorsed models in the `analytics` dataset and the dbt semantic layer (`hex_semantic_layer/`, plus the `hex_guides/` agent guidance in inquirer-dbt). |
-| **Looker Studio** (Data Studio) | The dashboard tool. It reads mainly from the semantic-layer export models (the `exp_*` saved-query tables in `analytics`). |
-| **GrowthBook** | Experiment metrics, defined as saved queries in `models/marts/core/growthbook_metrics/`. |
-| **Steep** | Synced after each Airflow-triggered dbt run (the `steep_trigger` task). |
-| **Subsets** | Only the authorized views in its own dataset (`analytics_subsets`, built from `models/subsets_external/`). These include PII. |
-| **BlueConic** | A service account reads the `models/blueconic/` outputs. |
-| **Permutive** | A weekly GCS export of `rpt_permutive_*` (the `Permutive_export` DAG). |
+| Hex | Endorsed models in `analytics`, and the dbt semantic layer (`hex_semantic_layer/`, with `hex_guides/` as agent context) |
+| Looker Studio | Mainly the semantic-layer export models (`exp_*` tables in `analytics`) |
+| GrowthBook | Experiment metrics (saved queries in `models/marts/core/growthbook_metrics/`) |
+| Steep | Synced after each Airflow-triggered dbt job |
+| Subsets | Only its own dataset, `analytics_subsets` (authorized views from `models/subsets_external/`, includes PII) |
+| BlueConic | `models/blueconic/` outputs, through a service account |
+| Permutive | Weekly GCS export of `rpt_permutive_*` (`Permutive_export` DAG) |
 
-**Possibly retired:** Lightdash, Cube, Looker Modeler, DataHub. See "Likely-unused services" in the inq-warehouse-terraform README.
+dbt exposures exist only for `article_performance`.
 
-Recording these consumers as dbt exposures (only `article_performance` has one today) is a goal for later, not done yet.
-
-## Observability
-All alerts end up in Slack **#data-engineering-alerts**. The team watches it together; there's no paging rotation.
-- **Opsgenie:** Airflow failure callbacks, responders "Data Engineering". The Composer health alert also goes to Opsgenie.
-- **Elementary:** the dbt package lives in inquirer-dbt. `edr` runs from the worker image, sends Slack alerts and uploads its report to `gs://inq-warehouse-elementary`.
-- **Daily BigQuery quota test:** `tests/bigquery_daily_quota_usage_alert.sql`.
-- **GitHub Actions failures:** reported in Slack via `SLACK_WEBHOOK_URL_GH_ACTION_MONITOR`.
+## Alerting and observability
+All alerts go to Slack **#data-engineering-alerts**. There is no paging rotation.
+- **Airflow:** DAG failure callbacks create Opsgenie alerts, which forward to Slack. The Composer health alert also goes through Opsgenie.
+- **Elementary:** the dbt package is in inquirer-dbt. `edr` runs from the worker image after each Airflow-triggered dbt job, posts to Slack and uploads its report to `gs://inq-warehouse-elementary`.
+- **BigQuery usage:** the inquirer-dbt test `tests/bigquery_daily_quota_usage_alert.sql` warns at 90% of the 34 TiB/day limit.
+- **GitHub Actions:** deploy failures post to Slack via `SLACK_WEBHOOK_URL_GH_ACTION_MONITOR`.
 
 ## GCP projects
 | Project | Role |
 |---|---|
-| `inq-warehouse` | Main warehouse, Composer, buckets, secrets |
-| `ga360-173318` | GA4, UA and Firebase exports, billing export, consumer_data, editorial_analytics |
-| `inq-circulation` | Circulation / Informatica (Subscription_Data) |
+| `inq-warehouse` | Warehouse (`analytics`, `data_catalog_*`), Composer, buckets, secrets |
+| `ga360-173318` | GA4, Universal Analytics and Firebase exports, billing export, legacy datasets |
+| `inq-circulation` | Circulation data (`Subscription_Data`) |
 | `com-philly-phillydotcom` | Mobile app (FCM, Crashlytics) |
-| `935538357678` (project number) | Holds the `facebook-ads_*` secrets that `facebook_refresh_token` refreshes every 58 days for the external Facebook loader (Fivetran or similar). |
+| `935538357678` (project number) | `facebook-ads_*` secrets used by the Facebook loader |
 
-## Where to look when…
-- **A vendor table is stale:** check the DAG in Composer, then the pod log, then the vendor credential in Secret Manager.
-- **A mart is wrong or stale:** check the dbt Cloud job run, then whether the Airflow DAG that triggers it ran (see the inq-warehouse-dags README job map).
-- **A permission is needed:** add it in inq-warehouse-terraform via PR. Merging applies it.
-- **A secret needs rotating:** add a new secret version to `airflow-variables-<name>`. No deploy is needed.
+## Troubleshooting
+| Symptom | Check |
+|---|---|
+| A vendor table is stale | The DAG run in Airflow → the pod log in the task log → the vendor credential in Secret Manager (`airflow-variables-<name>`) |
+| A mart is stale or wrong | The dbt Cloud job run → the Airflow DAG that triggers it (job map in the inq-warehouse-dags README) |
+| Need a permission | Add the IAM binding in inq-warehouse-terraform; it applies on merge |
+| Rotate a vendor secret | Add a new version: `gcloud secrets versions add airflow-variables-<name> --data-file=-`. The next task run uses it. |
