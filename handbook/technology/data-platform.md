@@ -29,7 +29,7 @@ vendor API / SFTP / S3
 - **Firebase:** Crashlytics and Cloud Messaging export to `com-philly-phillydotcom`.
 - **GCP billing:** export to `ga360-173318.billing`.
 
-### Managed in Terraform
+#### Managed in Terraform
 - **Salesforce CRM:** BigQuery Data Transfer Service writes 23 objects to `salesforce_crm` (`salesforce.tf`).
 - **Braze Currents:** GCS export, then external tables, then an hourly scheduled MERGE (`braze.tf`).
 
@@ -57,10 +57,9 @@ dbt runs in dbt Cloud (account 38962, project 222243). The jobs are defined in i
 | BlueConic | `models/blueconic/` outputs, through a service account |
 | Permutive | Weekly GCS export of `rpt_permutive_*` (`Permutive_export` DAG) |
 
-dbt exposures exist only for `article_performance`.
 
 ## Alerting
-All alerts go to Slack **#data-engineering-alerts**: Airflow DAG failures (via Opsgenie), dbt test failures (via Elementary) and GitHub Actions deploy failures. There is no paging rotation.
+All alerts go to Slack **#data-engineering-alerts**: Airflow DAG failures (via Opsgenie), dbt test failures (via Elementary) and GitHub Actions deploy failures.
 
 ## GCP projects
 | Project | Role |
