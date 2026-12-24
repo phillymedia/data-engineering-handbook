@@ -31,7 +31,7 @@ vendor API / SFTP / S3
 - **Firebase:** Crashlytics and Cloud Messaging export to `com-philly-phillydotcom`.
 - **GCP billing:** export to `ga360-173318.billing`.
 
-### Managed in Terraform
+#### Managed in Terraform
 - **Salesforce CRM:** BigQuery Data Transfer Service writes 23 objects to `salesforce_crm` (`salesforce.tf`).
 - **Braze Currents:** GCS export, then external tables, then an hourly scheduled MERGE (`braze.tf`).
 
@@ -63,7 +63,7 @@ Several sources in `ga360-173318` are frozen legacy tables that are no longer lo
 ## Consumers
 | Consumer | Reads |
 |---|---|
-| Hex | Endorsed models in `analytics`, and the dbt semantic layer (`hex_semantic_layer/`, with `hex_guides/` as agent context) |
+| Hex | Endorsed models in `analytics`, and the dbt semantic layer (`hex_semantic_layer/`, wit.  `hex_guides/` as agent context) |
 | Looker Studio | Mainly the semantic-layer export models (`exp_*` tables in `analytics`) |
 | GrowthBook | Experiment metrics (saved queries in `models/marts/core/growthbook_metrics/`) |
 | Steep | Synced after each Airflow-triggered dbt job |
@@ -71,10 +71,9 @@ Several sources in `ga360-173318` are frozen legacy tables that are no longer lo
 | BlueConic | `models/blueconic/` outputs, through a service account |
 | Permutive | Weekly GCS export of `rpt_permutive_*` (`Permutive_export` DAG) |
 
-dbt exposures exist only for `article_performance`.
 
 ## Alerting and observability
-All alerts go to Slack **#data-engineering-alerts**. There is no paging rotation.
+All alerts go to Slack **#data-engineering-alerts**.
 - **Airflow:** DAG failure callbacks create Opsgenie alerts, which forward to Slack. The Composer health alert also goes through Opsgenie.
 - **Elementary:** the dbt package is in inquirer-dbt. `edr` runs from the worker image after each Airflow-triggered dbt job, posts to Slack and uploads its report to `gs://inq-warehouse-elementary`.
 - **BigQuery usage:** the inquirer-dbt test `tests/bigquery_daily_quota_usage_alert.sql` warns at 90% of the 34 TiB/day limit.
