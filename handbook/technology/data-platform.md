@@ -18,12 +18,10 @@ Supporting repos: `phillymedia/vestapol` (connector base library, published to P
 ### Vestapol connectors (most vendor APIs, SFTP and S3 sources)
 ```
 vendor API / SFTP / S3
-  → Airflow on Composer "inq-warehouse-airflow-test" (the production environment)
-      KubernetesPodOperator, namespace k8s-composer, image inq-airflow-images
-      secrets: Secret Manager "airflow-variables-<name>" → Airflow Variable → pod env var
-  → gs://inq-warehouse-data-catalog-<vendor>/  (hive-partitioned by requested_at)
+  → Airflow (Composer "inq-warehouse-airflow-test", production) runs the connector in a pod
+  → gs://inq-warehouse-data-catalog-<vendor>/
   → BigQuery external table in data_catalog_<vendor>
-  → dbt source (loader: Vestapol) → staging → marts in `analytics`
+  → dbt staging → marts in `analytics`
 ```
 
 ### Google exports
@@ -46,19 +44,7 @@ vendor API / SFTP / S3
 Several sources in `ga360-173318` are frozen legacy tables that are no longer loaded: `consumer_data` (arc2hermes, hermes_typesetting), `arc_content_feed` and `editorial_analytics`.
 
 ## Transformation and scheduling
-- dbt Cloud account 38962, project 222243. Jobs are defined in `inq-warehouse-terraform/dbt_cloud.tf`; some are configured only in the dbt Cloud UI.
-- Most jobs are triggered by Airflow (`transform.dbt_job_id` in a DAG config):
-
-  | Job | Airflow trigger |
-  |---|---|
-  | Production Run (225359) | `production_models_dag`, 11:00 UTC, after the morning extracts |
-  | GA4 models (669274) | GA4 sensor DAGs |
-  | Apple News (825370) | Apple News DAG |
-  | Freshness checks | Freshness DAGs |
-- Braze models (`20 * * * *`) and Generate Artifacts (on merge) run on dbt Cloud triggers.
-- Schedule new jobs in dbt Cloud, not as Airflow `transform:` steps.
-- Every Airflow-triggered dbt job is followed by `elementary_report`, `elementary_monitor` and `steep_trigger`.
-- **Late vendor loads:** the data appears in the next day's Production Run. If it's needed sooner, re-run job 225359 in dbt Cloud after the load finishes.
+dbt runs in dbt Cloud (account 38962, project 222243). The jobs are defined in inq-warehouse-terraform `dbt_cloud.tf`. Most are triggered by Airflow after their source loads, including the daily Production Run at 11:00 UTC; see the [DAG to job table](https://github.com/phillymedia/inq-warehouse-dags#dags-that-trigger-dbt-cloud-jobs). New jobs should be scheduled in dbt Cloud.
 
 ## Consumers
 | Consumer | Reads |
@@ -73,12 +59,8 @@ Several sources in `ga360-173318` are frozen legacy tables that are no longer lo
 
 dbt exposures exist only for `article_performance`.
 
-## Alerting and observability
-All alerts go to Slack **#data-engineering-alerts**. There is no paging rotation.
-- **Airflow:** DAG failure callbacks create Opsgenie alerts, which forward to Slack. The Composer health alert also goes through Opsgenie.
-- **Elementary:** the dbt package is in inquirer-dbt. `edr` runs from the worker image after each Airflow-triggered dbt job, posts to Slack and uploads its report to `gs://inq-warehouse-elementary`.
-- **BigQuery usage:** the inquirer-dbt test `tests/bigquery_daily_quota_usage_alert.sql` warns at 90% of the 34 TiB/day limit.
-- **GitHub Actions:** deploy failures post to Slack via `SLACK_WEBHOOK_URL_GH_ACTION_MONITOR`.
+## Alerting
+All alerts go to Slack **#data-engineering-alerts**: Airflow DAG failures (via Opsgenie), dbt test failures (via Elementary) and GitHub Actions deploy failures. There is no paging rotation.
 
 ## GCP projects
 | Project | Role |
@@ -87,12 +69,10 @@ All alerts go to Slack **#data-engineering-alerts**. There is no paging rotation
 | `ga360-173318` | GA4, Universal Analytics and Firebase exports, billing export, legacy datasets |
 | `inq-circulation` | Circulation data (`Subscription_Data`) |
 | `com-philly-phillydotcom` | Mobile app (FCM, Crashlytics) |
-| `935538357678` (project number) | `facebook-ads_*` secrets used by the Facebook loader |
 
 ## Troubleshooting
 | Symptom | Check |
 |---|---|
 | A vendor table is stale | The DAG run in Airflow → the pod log in the task log → the vendor credential in Secret Manager (`airflow-variables-<name>`) |
-| A mart is stale or wrong | The dbt Cloud job run → the Airflow DAG that triggers it (job map in the inq-warehouse-dags README) |
+| A mart is stale or wrong | The dbt Cloud job run → the Airflow DAG that triggers it |
 | Need a permission | Add the IAM binding in inq-warehouse-terraform; it applies on merge |
-| Rotate a vendor secret | Add a new version: `gcloud secrets versions add airflow-variables-<name> --data-file=-`. The next task run uses it. |
