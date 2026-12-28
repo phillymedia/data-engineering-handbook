@@ -11,7 +11,7 @@ All new team members and collaborators should start by understanding our [Operat
 
 ### For team members and frequent collaborators
 
-The Data Engineering team is responsible for The Inquirer Data Platform, which is made up of several distinct subcomponents and [technologies](handbook/technology). We make significant use of [dbt](handbook/technology/dbt.md) as a common tool.
+The Data Engineering team is responsible for [The Inquirer Data Platform](handbook/technology/data-platform.md), which is made up of several distinct subcomponents and [technologies](handbook/technology). We make significant use of [dbt](handbook/technology/dbt.md) as a common tool.
 
 We use a version of the Agile Project Management approach, colloquially referred to as our [Sprint Process](handbook/sprint-process.md)
 

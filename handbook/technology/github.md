@@ -33,6 +33,8 @@ Several of our repositories use services that require enhanced GitHub permission
 * [inq-warehouse-terraform](https://github.com/phillymedia/inq-warehouse-terraform)
   * [GitHub Terraform provider token](https://github.com/phillymedia/inq-warehouse-terraform/pull/347)
 
+> Refresh the **Terraform provider token first**: every `terraform plan` reads it, so Terraform can't deploy the other tokens until it's valid.
+
 ### Token permissions
 In order to function properly, the tokens stored in the secrets listed above need the following permissions:
 
